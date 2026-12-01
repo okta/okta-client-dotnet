@@ -26,8 +26,8 @@ namespace Okta.OAuth2.Flows
     /// </summary>
     public class AuthorizationCodeFlow : AuthenticationFlow
     {
-        private Uri _authorizeUrl;
-        private AuthorizationCodeFlowContext _flowContext;
+        private Uri? _authorizeUrl;
+        private AuthorizationCodeFlowContext? _flowContext;
 
         /// <summary>
         /// Gets the redirect URI used for the authorization callback.
@@ -123,10 +123,9 @@ namespace Okta.OAuth2.Flows
         /// <exception cref="System.Exception">Thrown when an error occurs during token exchange.</exception>
         public async Task<ApiResponse<Token>> ResumeAsync(string redirectUri, CancellationToken cancellationToken = default)
         {
-            if (_flowContext is null)
-            {
-                throw new InvalidOperationException("StartAsync must be called before ResumeAsync.");
-            }
+            // Captured up front so the exchange does not depend on the field surviving until Reset runs.
+            AuthorizationCodeFlowContext flowContext = _flowContext
+                ?? throw new InvalidOperationException("StartAsync must be called before ResumeAsync.");
 
             IsAuthenticating = true;
 
@@ -140,18 +139,26 @@ namespace Okta.OAuth2.Flows
 
                 var successValues = values as SuccessParams;
 
-                if (successValues.State == null || successValues.State != _flowContext.State)
+                if (successValues.State == null || successValues.State != flowContext.State)
                 {
                     throw new OAuth2Exception("State value parameters do not match.");
                 }
 
-                ApiResponse<Token> result = await ExchangeCodeForTokensAsync(successValues.Code, cancellationToken).ConfigureAwait(false);
+                ApiResponse<Token> result = await ExchangeCodeForTokensAsync(successValues.Code, flowContext, cancellationToken).ConfigureAwait(false);
                 return result;
             }
             finally
             {
                 Reset();
             }
+        }
+
+        /// <inheritdoc />
+        public override void Reset()
+        {
+            _flowContext = null;
+            _authorizeUrl = null;
+            base.Reset();
         }
 
         private static IRedirectUriParams ParseCallback(string callbackUrl)
@@ -233,7 +240,7 @@ namespace Okta.OAuth2.Flows
             return uriBuilder.Uri;
         }
 
-        private async Task<ApiResponse<Token>> ExchangeCodeForTokensAsync(string code, CancellationToken cancellationToken = default)
+        private async Task<ApiResponse<Token>> ExchangeCodeForTokensAsync(string code, AuthorizationCodeFlowContext flowContext, CancellationToken cancellationToken = default)
         {
             OpenIdConfiguration openIdConfig = await Client.FetchOpenIdConfigurationAsync(cancellationToken).ConfigureAwait(false);
             AuthorizationCodeFlowTokenRequest tokenRequest = new AuthorizationCodeFlowTokenRequest(
@@ -241,7 +248,7 @@ namespace Okta.OAuth2.Flows
                 Client.Configuration.ClientId,
                 Client.Configuration.Authentication,
                 code,
-                _flowContext);
+                flowContext);
             ApiResponse<Token> response = await Client.ExchangeAsync(tokenRequest, cancellationToken).ConfigureAwait(false);
             return response;
         }

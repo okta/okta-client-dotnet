@@ -358,5 +358,92 @@ namespace Okta.Client.Sdk.Tests
             Assert.Equal("login", query["prompt"]);
             Assert.Equal("0oa1234567890abcdef", query["idp"]);
         }
+
+        [Fact]
+        public async Task Reset_AfterStartAsync_ClearsFlowContext()
+        {
+            var flow = CreateFlowWithStubbedClient();
+            await flow.StartAsync();
+
+            flow.Reset();
+
+            // A cleared context makes the flow indistinguishable from one that was never started.
+            var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                flow.ResumeAsync("http://localhost:8080/callback?code=abc&state=xyz"));
+            Assert.Equal("StartAsync must be called before ResumeAsync.", ex.Message);
+            Assert.False(flow.IsAuthenticating);
+        }
+
+        [Fact]
+        public async Task ResumeAsync_AfterCompleting_ClearsFlowContext()
+        {
+            var openIdConfig = TestHelpers.CreateOpenIdConfiguration();
+            var oauth2Client = Substitute.For<OAuth2Client>(
+                TestHelpers.CreateOAuth2ClientConfiguration(),
+                _httpClient,
+                null,
+                null,
+                null);
+            oauth2Client.FetchOpenIdConfigurationAsync(Arg.Any<CancellationToken>()).Returns(Task.FromResult(openIdConfig));
+            oauth2Client.ExchangeAsync(Arg.Any<OAuth2TokenRequest>(), Arg.Any<CancellationToken>())
+                .Returns(Task.FromResult(ApiResponse<Token>.Success(TestHelpers.CreateToken())));
+
+            var flow = new AuthorizationCodeFlow(oauth2Client, "http://localhost:8080/callback");
+            var authorizeUrl = await flow.StartAsync();
+            var state = HttpUtility.ParseQueryString(authorizeUrl.Query)["state"];
+
+            var response = await flow.ResumeAsync($"http://localhost:8080/callback?code=test-code&state={state}");
+            Assert.True(response.IsSuccess);
+
+            // Replaying the same callback must not reuse the completed flow's state.
+            var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                flow.ResumeAsync($"http://localhost:8080/callback?code=test-code&state={state}"));
+            Assert.Equal("StartAsync must be called before ResumeAsync.", ex.Message);
+        }
+
+        [Fact]
+        public async Task ResumeAsync_AfterStateMismatch_ClearsFlowContext()
+        {
+            var flow = CreateFlowWithStubbedClient();
+            await flow.StartAsync();
+
+            await Assert.ThrowsAsync<OAuth2Exception>(() =>
+                flow.ResumeAsync("http://localhost:8080/callback?code=abc&state=wrong-state"));
+
+            // A failed resume must not leave the flow resumable with the original state.
+            var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                flow.ResumeAsync("http://localhost:8080/callback?code=abc&state=wrong-state"));
+            Assert.Equal("StartAsync must be called before ResumeAsync.", ex.Message);
+        }
+
+        [Fact]
+        public async Task StartAsync_AfterReset_StartsCleanFlow()
+        {
+            var flow = CreateFlowWithStubbedClient();
+            var firstUrl = await flow.StartAsync();
+            var firstState = HttpUtility.ParseQueryString(firstUrl.Query)["state"];
+
+            flow.Reset();
+
+            var secondUrl = await flow.StartAsync();
+            var secondState = HttpUtility.ParseQueryString(secondUrl.Query)["state"];
+
+            Assert.NotEqual(firstState, secondState);
+            Assert.True(flow.IsAuthenticating);
+        }
+
+        private AuthorizationCodeFlow CreateFlowWithStubbedClient()
+        {
+            var openIdConfig = TestHelpers.CreateOpenIdConfiguration();
+            var oauth2Client = Substitute.For<OAuth2Client>(
+                TestHelpers.CreateOAuth2ClientConfiguration(),
+                _httpClient,
+                null,
+                null,
+                null);
+            oauth2Client.FetchOpenIdConfigurationAsync(Arg.Any<CancellationToken>()).Returns(Task.FromResult(openIdConfig));
+
+            return new AuthorizationCodeFlow(oauth2Client, "http://localhost:8080/callback");
+        }
     }
 }
