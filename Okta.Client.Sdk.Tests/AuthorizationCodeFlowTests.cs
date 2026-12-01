@@ -432,6 +432,105 @@ namespace Okta.Client.Sdk.Tests
             Assert.True(flow.IsAuthenticating);
         }
 
+        [Fact]
+        public async Task StartAsync_IncludesMaxAgeAndAcrValuesInAuthorizeUrl()
+        {
+            var flow = CreateFlowWithStubbedClient();
+
+            var authorizeUrl = await flow.StartAsync(new AuthorizationCodeFlowContext
+            {
+                RedirectUri = new Uri("http://localhost:8080/callback"),
+                MaxAge = 300,
+                AcrValues = new[] { "urn:okta:loa:2fa:any", "phr" },
+            });
+            var query = HttpUtility.ParseQueryString(authorizeUrl.Query);
+
+            Assert.Equal("300", query["max_age"]);
+            Assert.Equal("urn:okta:loa:2fa:any phr", query["acr_values"]);
+        }
+
+        [Fact]
+        public async Task StartAsync_MaxAgeZero_IsSentToAuthorizeEndpoint()
+        {
+            // max_age=0 requires immediate re-authentication, so it must survive as a value rather
+            // than being treated as absent.
+            var flow = CreateFlowWithStubbedClient();
+
+            var authorizeUrl = await flow.StartAsync(new AuthorizationCodeFlowContext
+            {
+                RedirectUri = new Uri("http://localhost:8080/callback"),
+                MaxAge = 0,
+            });
+            var query = HttpUtility.ParseQueryString(authorizeUrl.Query);
+
+            Assert.Equal("0", query["max_age"]);
+        }
+
+        [Fact]
+        public async Task StartAsync_WithoutMaxAgeOrAcrValues_OmitsBothParameters()
+        {
+            var flow = CreateFlowWithStubbedClient();
+
+            var authorizeUrl = await flow.StartAsync();
+            var query = HttpUtility.ParseQueryString(authorizeUrl.Query);
+
+            Assert.Null(query["max_age"]);
+            Assert.Null(query["acr_values"]);
+        }
+
+        [Fact]
+        public async Task StartAsync_EmptyAcrValues_OmitsParameter()
+        {
+            var flow = CreateFlowWithStubbedClient();
+
+            var authorizeUrl = await flow.StartAsync(new AuthorizationCodeFlowContext
+            {
+                RedirectUri = new Uri("http://localhost:8080/callback"),
+                AcrValues = Array.Empty<string>(),
+            });
+            var query = HttpUtility.ParseQueryString(authorizeUrl.Query);
+
+            Assert.Null(query["acr_values"]);
+        }
+
+        [Fact]
+        public async Task ResumeAsync_DoesNotSendMaxAgeToTokenEndpoint()
+        {
+            // max_age belongs on the authorization request; the token endpoint ignores it.
+            var openIdConfig = TestHelpers.CreateOpenIdConfiguration();
+            var oauth2Client = Substitute.For<OAuth2Client>(
+                TestHelpers.CreateOAuth2ClientConfiguration(),
+                _httpClient,
+                null,
+                null,
+                null);
+            oauth2Client.FetchOpenIdConfigurationAsync(Arg.Any<CancellationToken>()).Returns(Task.FromResult(openIdConfig));
+
+            string? capturedBody = null;
+            oauth2Client.ExchangeAsync(Arg.Do<OAuth2TokenRequest>(r =>
+            {
+                r.Prepare();
+                capturedBody = r.Content?.ReadAsStringAsync().GetAwaiter().GetResult();
+            }), Arg.Any<CancellationToken>())
+                .Returns(Task.FromResult(ApiResponse<Token>.Success(TestHelpers.CreateToken())));
+
+            var flow = new AuthorizationCodeFlow(oauth2Client, "http://localhost:8080/callback");
+            var authorizeUrl = await flow.StartAsync(new AuthorizationCodeFlowContext
+            {
+                RedirectUri = new Uri("http://localhost:8080/callback"),
+                MaxAge = 300,
+                AcrValues = new[] { "urn:okta:loa:2fa:any" },
+            });
+            var state = HttpUtility.ParseQueryString(authorizeUrl.Query)["state"];
+
+            await flow.ResumeAsync($"http://localhost:8080/callback?code=test-code&state={state}");
+
+            Assert.NotNull(capturedBody);
+            Assert.DoesNotContain("max_age", capturedBody);
+            Assert.DoesNotContain("acr_values", capturedBody);
+            Assert.Contains("grant_type=authorization_code", capturedBody);
+        }
+
         private AuthorizationCodeFlow CreateFlowWithStubbedClient()
         {
             var openIdConfig = TestHelpers.CreateOpenIdConfiguration();

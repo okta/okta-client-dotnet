@@ -12,7 +12,6 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-using System.Globalization;
 using Okta.AuthFoundation.JwtSecurity;
 using Okta.AuthFoundation.OAuth2;
 using Okta.OAuth2.Flows;
@@ -31,7 +30,7 @@ namespace Okta.OAuth2.Requests
         private readonly string? _codeVerifier;
         private readonly string _nonce;
         private readonly int? _maxAge;
-        private readonly string[]? _acrValues; // TODO: support acr_values in auth code flow
+        private readonly string[]? _acrValues;
 
         internal AuthorizationCodeFlowTokenRequest(
             OpenIdConfiguration openIdConfig,
@@ -48,6 +47,7 @@ namespace Okta.OAuth2.Requests
             _redirectUri = flowContext.RedirectUri.ToString();
             _codeVerifier = flowContext.Verifier;
             _maxAge = flowContext.MaxAge;
+            _acrValues = flowContext.AcrValues?.ToArray();
             _nonce = flowContext.Nonce;
         }
 
@@ -64,11 +64,6 @@ namespace Okta.OAuth2.Requests
             if (!string.IsNullOrEmpty(_codeVerifier))
             {
                 parameters.Add("code_verifier", _codeVerifier);
-            }
-
-            if (_maxAge.HasValue)
-            {
-                parameters.Add("max_age", _maxAge.Value.ToString(CultureInfo.InvariantCulture));
             }
 
             _authentication.AddAuthentication(this, ClientId, parameters);

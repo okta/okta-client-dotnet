@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+using System.Globalization;
 using Okta.AuthFoundation;
 using Okta.AuthFoundation.Exceptions;
 using Okta.AuthFoundation.Http;
@@ -201,6 +202,7 @@ namespace Okta.OAuth2.Flows
                 Nonce = providedContext?.Nonce ?? Crypto.GenerateRandomString(),
                 Scope = providedContext?.Scope ?? Client.Configuration.Scope,
                 MaxAge = providedContext?.MaxAge,
+                AcrValues = providedContext?.AcrValues,
             };
         }
 
@@ -218,6 +220,18 @@ namespace Okta.OAuth2.Flows
             if (context.Nonce != null)
             {
                 query["nonce"] = context.Nonce;
+            }
+
+            // max_age and acr_values are authorization endpoint parameters, per OIDC Core 1.0 section 3.1.2.1.
+            // A max_age of 0 requires re-authentication, so the value is compared against null.
+            if (context.MaxAge != null)
+            {
+                query["max_age"] = context.MaxAge.Value.ToString(CultureInfo.InvariantCulture);
+            }
+
+            if (context.AcrValues is { Count: > 0 })
+            {
+                query["acr_values"] = string.Join(" ", context.AcrValues);
             }
 
             if (context.Pkce != null)

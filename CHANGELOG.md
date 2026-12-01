@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+### Added
+
+- Support for `max_age` and `acr_values` on the Authorization Code flow. Both
+  are sent on the authorization request, so a requested maximum authentication
+  age or authentication context reaches the authorization server.
+  `acr_values` is new as `AuthorizationCodeFlowContext.AcrValues`; `MaxAge` was
+  previously accepted on the context but never sent.
+
 ### Fixed
 
 - `AuthorizationCodeFlow.Reset()` now clears the flow context, so a reset or
