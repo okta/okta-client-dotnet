@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+### Fixed
+
+- `AuthorizationCodeFlow.Reset()` now clears the flow context, so a reset or
+  completed flow can no longer be resumed with the state of the previous
+  authorization request.
+
 ## 0.2.0 - 2026-11-17
 
 First release published from this repository.
