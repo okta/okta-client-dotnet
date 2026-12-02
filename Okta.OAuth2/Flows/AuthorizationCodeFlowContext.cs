@@ -53,5 +53,10 @@ namespace Okta.OAuth2.Flows
         /// Gets the maximum authentication age requested in the authorization request.
         /// </summary>
         public int? MaxAge { get; init; }
+
+        /// <summary>
+        /// Gets the Authentication Context Class Reference values requested in the authorization request.
+        /// </summary>
+        public IReadOnlyList<string>? AcrValues { get; init; }
     }
 }
