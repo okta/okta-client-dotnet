@@ -20,6 +20,7 @@ namespace Okta.AuthFoundation.OAuth2
     public class OAuth2ClientConfiguration
     {
         private const string OpenIdConfigurationPath = "/.well-known/openid-configuration";
+        private const string AuthorizationServerMetadataPath = "/.well-known/oauth-authorization-server";
 
         /// <summary>
         /// Gets the base URL of the OAuth2 server, in canonical form with any trailing slashes removed.
@@ -30,6 +31,11 @@ namespace Okta.AuthFoundation.OAuth2
         /// Gets the discovery URL for OpenID configuration.
         /// </summary>
         public Uri DiscoveryUrl { get; }
+
+        /// <summary>
+        /// Gets the authorization server metadata (RFC 8414) URL, <c>{BaseUrl}/.well-known/oauth-authorization-server</c>.
+        /// </summary>
+        public Uri AuthorizationServerMetadataUrl => AppendPath(BaseUrl, AuthorizationServerMetadataPath);
 
         /// <summary>
         /// Gets the client ID used for authentication.
@@ -150,14 +156,14 @@ namespace Okta.AuthFoundation.OAuth2
             return new UriBuilder(baseUrl) { Path = path }.Uri;
         }
 
-        // Assigning the path through UriBuilder keeps the suffix out of any query or fragment.
-        private static Uri BuildDiscoveryUrl(Uri baseUrl)
-        {
-            Uri canonical = Canonicalize(baseUrl);
+        private static Uri BuildDiscoveryUrl(Uri baseUrl) => AppendPath(Canonicalize(baseUrl), OpenIdConfigurationPath);
 
+        // Assigning the path through UriBuilder keeps the suffix out of any query or fragment.
+        private static Uri AppendPath(Uri canonical, string suffix)
+        {
             return new UriBuilder(canonical)
             {
-                Path = canonical.AbsolutePath.TrimEnd('/') + OpenIdConfigurationPath,
+                Path = canonical.AbsolutePath.TrimEnd('/') + suffix,
             }.Uri;
         }
     }
