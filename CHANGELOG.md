@@ -14,6 +14,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   age or authentication context reaches the authorization server.
   `acr_values` is new as `AuthorizationCodeFlowContext.AcrValues`; `MaxAge` was
   previously accepted on the context but never sent.
+- RFC 8414 authorization server metadata discovery:
+  `OAuth2Client.FetchOAuthServerMetadataAsync()` fetches
+  `{issuer}/.well-known/oauth-authorization-server` into an
+  `OAuthAuthorizationServer`, checks its issuer, and caches it separately from
+  the OpenID configuration. `OAuth2Client.CurrentDiscoveryConfiguration()`
+  returns whichever document is cached, and `JwksAsync()` takes `jwks_uri`
+  from it. Both documents implement the new `IDiscoveryConfiguration`, and
+  `OpenIdConfiguration` gains `ScopesSupported`, `ResponseTypesSupported`,
+  `GrantTypesSupported`, `TokenEndpointAuthMethodsSupported` and
+  `AdditionalData`.
 
 ### Fixed
 
