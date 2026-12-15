@@ -104,6 +104,32 @@ namespace Okta.Client.Sdk.Tests
         }
 
         [Fact]
+        public async Task ExchangeAsync_AcceptsIdJagResponse_WithNotApplicableTokenTypeAndNoIdToken()
+        {
+            var tokenJson = @"{""issued_token_type"": ""urn:ietf:params:oauth:token-type:id-jag"", ""access_token"": ""eyJ.id-jag.sig"",
+                ""token_type"": ""N_A"", ""scope"": ""chat.read chat.history"", ""expires_in"": 300}";
+
+            _mockHandler.HandlerFunc = (request, cancellationToken) =>
+                Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(tokenJson),
+                });
+
+            // Token validation runs for real; only the JWKS fetch is stubbed.
+            var client = Substitute.ForPartsOf<OAuth2Client>(_config, _httpClient, null, null, null);
+            client.When(x => x.JwksAsync()).DoNotCallBase();
+            client.JwksAsync().Returns(Task.FromResult(new JsonWebKeySet()));
+
+            var response = await client.ExchangeAsync(_request);
+
+            Assert.True(response.IsSuccess);
+            Assert.NotNull(response.Result);
+            Assert.Equal(GrantedTokenType.NotApplicable, response.Result.TokenType);
+            Assert.Equal("urn:ietf:params:oauth:token-type:id-jag", response.Result.IssuedTokenType);
+            Assert.Null(response.Result.IdToken);
+        }
+
+        [Fact]
         public async Task ExchangeAsync_ReturnsFailedResponse_OnNonSuccessResponse()
         {
             _mockHandler.HandlerFunc = (request, cancellationToken) =>

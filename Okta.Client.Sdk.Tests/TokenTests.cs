@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+using System.Text.Json;
 using Okta.AuthFoundation;
 using Okta.AuthFoundation.JwtSecurity;
 using Okta.AuthFoundation.TokenManagement;
@@ -224,6 +225,96 @@ namespace Okta.Client.Sdk.Tests
             var merged = newResponse.Merge(existingToken);
 
             Assert.Equal("device-secret-123", merged.DeviceSecret);
+        }
+
+        [Fact]
+        public void Merge_KeepsPreviousIssuedTokenType_WhenResponseHasNone()
+        {
+            var existingToken = new Token(TestHelpers.CreateTokenContext())
+            {
+                AccessToken = "old",
+                TokenType = "Bearer",
+                IssuedTokenType = "urn:ietf:params:oauth:token-type:access_token",
+            };
+            var newResponse = TestHelpers.CreateToken(accessToken: "new");
+
+            var merged = newResponse.Merge(existingToken);
+
+            Assert.Equal("urn:ietf:params:oauth:token-type:access_token", merged.IssuedTokenType);
+        }
+
+        [Fact]
+        public void Merge_TakesIssuedTokenTypeAndTokenTypeFromResponse()
+        {
+            var existingToken = new Token(TestHelpers.CreateTokenContext())
+            {
+                AccessToken = "old",
+                TokenType = "Bearer",
+                IssuedTokenType = "urn:ietf:params:oauth:token-type:access_token",
+            };
+            var newResponse = new Token(TestHelpers.CreateTokenContext())
+            {
+                AccessToken = "new",
+                TokenType = "N_A",
+                IssuedTokenType = "urn:ietf:params:oauth:token-type:id-jag",
+            };
+
+            var merged = newResponse.Merge(existingToken);
+
+            Assert.Equal(GrantedTokenType.NotApplicable, merged.TokenType);
+            Assert.Equal("urn:ietf:params:oauth:token-type:id-jag", merged.IssuedTokenType);
+        }
+
+        [Fact]
+        public void Deserialize_IdJagTokenExchangeResponse_PreservesTokenTypeAndIssuedTokenType()
+        {
+            // The documented ID-JAG response (OKC-OA2-0140).
+            var json = @"{""issued_token_type"": ""urn:ietf:params:oauth:token-type:id-jag"", ""access_token"": ""eyJ.id-jag.sig"",
+                ""token_type"": ""N_A"", ""scope"": ""chat.read chat.history"", ""expires_in"": 300}";
+
+            var token = JsonSerializer.Deserialize<Token>(json);
+
+            Assert.NotNull(token);
+            Assert.Equal(GrantedTokenType.NotApplicable, token.TokenType);
+            Assert.Equal("N_A", token.TokenType.Value);
+            Assert.Equal("urn:ietf:params:oauth:token-type:id-jag", token.IssuedTokenType);
+            Assert.Equal("eyJ.id-jag.sig", token.AccessToken);
+            Assert.Equal(new List<string> { "chat.read", "chat.history" }, token.Scope);
+            Assert.Equal(300, token.ExpiresIn);
+        }
+
+        [Fact]
+        public void Deserialize_UnknownTokenType_IsPreserved()
+        {
+            var json = @"{""access_token"": ""abc"", ""token_type"": ""FutureType"", ""expires_in"": 60}";
+
+            var token = JsonSerializer.Deserialize<Token>(json);
+
+            Assert.NotNull(token);
+            Assert.Equal("FutureType", token.TokenType.Value);
+            Assert.False(token.TokenType.IsKnown);
+            Assert.Null(token.IssuedTokenType);
+        }
+
+        [Fact]
+        public void Serialize_RoundTripsTokenTypeAndIssuedTokenType()
+        {
+            var original = new Token(TestHelpers.CreateTokenContext())
+            {
+                AccessToken = "abc",
+                TokenType = "N_A",
+                IssuedTokenType = "urn:ietf:params:oauth:token-type:id-jag",
+                ExpiresIn = 300,
+            };
+
+            var json = JsonSerializer.Serialize(original);
+            var restored = JsonSerializer.Deserialize<Token>(json);
+
+            Assert.Contains(@"""token_type"":""N_A""", json);
+            Assert.Contains(@"""issued_token_type"":""urn:ietf:params:oauth:token-type:id-jag""", json);
+            Assert.NotNull(restored);
+            Assert.Equal(GrantedTokenType.NotApplicable, restored.TokenType);
+            Assert.Equal(original.IssuedTokenType, restored.IssuedTokenType);
         }
 
         [Fact]
