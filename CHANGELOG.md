@@ -19,6 +19,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   tokens, with the client's configured authentication. An optional
   `JwtBearerFlowContext` adds `resource` indicators and per-request
   parameters, and the constructor takes parameters for every request.
+- `ISuppliedKeySigner`, the signer for key material the application supplies,
+  with `SignAsync(claims, headers)`. `LocalSuppliedKeySigner` signs with a
+  private key loaded from PEM (string, bytes or file) or a JWK, allows only
+  `RS*`, `PS*` and `ES*` algorithms, and sends its key ID as `kid`. The SDK-wide
+  default, `DefaultSuppliedKeySigner`, refuses to sign until the application
+  registers a signer with `OktaServices.AddSingleton<ISuppliedKeySigner>(…)`.
 
 ### Fixed
 
