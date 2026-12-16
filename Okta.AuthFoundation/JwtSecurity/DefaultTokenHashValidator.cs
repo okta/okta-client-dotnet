@@ -32,14 +32,9 @@ namespace Okta.AuthFoundation.JwtSecurity
         /// <param name="idToken">The ID token containing the hash claims to validate against.</param>
         /// <param name="token">The token whose access and refresh token values are validated.</param>
         /// <returns>A completed task.</returns>
+        /// <exception cref="JwtException">A hash claim is present and does not match, or the ID token is signed with an algorithm that has no defined hash function.</exception>
         public Task ValidateAsync(Jwt idToken, Token token)
         {
-            var alg = idToken.Algorithm;
-            if (alg != SecurityAlgorithms.RsaSha256 && alg != "RS256")
-            {
-                throw new JwtException($"Unsupported JWT algorithm for hash validation: {alg}");
-            }
-
             ValidateHash(idToken, "at_hash", token.AccessToken);
 
             if (!string.IsNullOrEmpty(token.RefreshToken))
@@ -55,8 +50,13 @@ namespace Okta.AuthFoundation.JwtSecurity
             var expectedHash = idToken.GetValue<string>(claimName);
             if (string.IsNullOrEmpty(expectedHash))
             {
+                // Not every flow includes a hash claim, so an absent claim leaves nothing to compare.
                 return;
             }
+
+            // A hash claim that is present must always be verified, so an algorithm that cannot be
+            // mapped to a hash function is an error rather than a reason to skip the comparison.
+            var hashAlgorithm = ResolveHashAlgorithm(idToken.Algorithm);
 
             byte[] expectedBytes;
             try
@@ -68,7 +68,7 @@ namespace Okta.AuthFoundation.JwtSecurity
                 throw new JwtException($"Token hash validation failed for {claimName}.");
             }
 
-            var computedBytes = ComputeLeftHalfHash(tokenValue);
+            var computedBytes = ComputeLeftHalfHash(tokenValue, hashAlgorithm);
 
             if (!CryptographicOperations.FixedTimeEquals(computedBytes, expectedBytes))
             {
@@ -76,10 +76,34 @@ namespace Okta.AuthFoundation.JwtSecurity
             }
         }
 
-        internal static byte[] ComputeLeftHalfHash(string tokenValue)
+        /// <summary>
+        /// Maps a JWS signing algorithm to the hash function used for its token hash claims.
+        /// </summary>
+        /// <param name="algorithm">The <c>alg</c> header value of the ID token.</param>
+        /// <returns>The hash algorithm paired with <paramref name="algorithm"/>.</returns>
+        /// <exception cref="JwtException">The algorithm has no defined hash function.</exception>
+        internal static HashAlgorithmName ResolveHashAlgorithm(string? algorithm) => algorithm switch
+        {
+            SecurityAlgorithms.RsaSha256 or SecurityAlgorithms.EcdsaSha256
+                or SecurityAlgorithms.RsaSsaPssSha256 or SecurityAlgorithms.HmacSha256 => HashAlgorithmName.SHA256,
+            SecurityAlgorithms.RsaSha384 or SecurityAlgorithms.EcdsaSha384
+                or SecurityAlgorithms.RsaSsaPssSha384 or SecurityAlgorithms.HmacSha384 => HashAlgorithmName.SHA384,
+            SecurityAlgorithms.RsaSha512 or SecurityAlgorithms.EcdsaSha512
+                or SecurityAlgorithms.RsaSsaPssSha512 or SecurityAlgorithms.HmacSha512 => HashAlgorithmName.SHA512,
+            _ => throw new JwtException($"Unsupported JWT algorithm for hash validation: {algorithm}"),
+        };
+
+        internal static byte[] ComputeLeftHalfHash(string tokenValue, HashAlgorithmName hashAlgorithm)
         {
             var tokenBytes = Encoding.ASCII.GetBytes(tokenValue);
-            var fullHash = SHA256.HashData(tokenBytes);
+            var fullHash = hashAlgorithm.Name switch
+            {
+                nameof(HashAlgorithmName.SHA256) => SHA256.HashData(tokenBytes),
+                nameof(HashAlgorithmName.SHA384) => SHA384.HashData(tokenBytes),
+                nameof(HashAlgorithmName.SHA512) => SHA512.HashData(tokenBytes),
+                _ => throw new JwtException($"Unsupported hash algorithm for hash validation: {hashAlgorithm.Name}"),
+            };
+
             return fullHash[..(fullHash.Length / 2)];
         }
     }
