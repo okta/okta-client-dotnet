@@ -15,6 +15,7 @@
 using System.Collections.ObjectModel;
 using System.Text.Json;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging;
 using Okta.AuthFoundation.Exceptions;
 
 namespace Okta.AuthFoundation.OAuth2
@@ -93,7 +94,7 @@ namespace Okta.AuthFoundation.OAuth2
 
         /// <summary>
         /// Loads an <see cref="OktaConfiguration"/> from an <c>Okta.json</c> file, searching the current directory
-        /// and each parent directory until the file is found.
+        /// and a bounded number of parent directories. See <see cref="MaxSearchDepth"/>.
         /// </summary>
         /// <returns>The loaded <see cref="OktaConfiguration"/>.</returns>
         /// <exception cref="Okta.AuthFoundation.Exceptions.OktaConfigurationException">Thrown if no <c>Okta.json</c> file is found or the file is invalid.</exception>
@@ -149,10 +150,19 @@ namespace Okta.AuthFoundation.OAuth2
         public OAuth2ClientConfiguration ToOAuth2ClientConfiguration() =>
             new(IssuerUrl, ClientId, Scope, Authentication);
 
+        /// <summary>
+        /// The number of directories searched by <see cref="LoadDefault"/>, starting at the current directory.
+        /// </summary>
+        /// <remarks>
+        /// Bounds the upward search so that a file placed in a distant ancestor directory, outside the
+        /// application's own layout, is never loaded.
+        /// </remarks>
+        internal const int MaxSearchDepth = 3;
+
         private static string? FindDefaultPath()
         {
             var dir = new DirectoryInfo(Directory.GetCurrentDirectory());
-            while (dir != null)
+            for (var depth = 0; dir != null && depth < MaxSearchDepth; depth++)
             {
                 var candidate = Path.Combine(dir.FullName, "Okta.json");
                 if (File.Exists(candidate))
@@ -224,13 +234,14 @@ namespace Okta.AuthFoundation.OAuth2
                     }
                 }
 
-                return Build(strings, arrays);
+                return Build(strings, arrays, filePath);
             }
         }
 
         private static OktaConfiguration Build(
             Dictionary<string, string> strings,
-            Dictionary<string, List<string>> arrays)
+            Dictionary<string, List<string>> arrays,
+            string? filePath = null)
         {
             var issuerStr = strings.GetValueOrDefault("IssuerUrl")
                 ?? strings.GetValueOrDefault("issuer_url")
@@ -280,9 +291,20 @@ namespace Okta.AuthFoundation.OAuth2
 
             var clientSecret = strings.GetValueOrDefault("ClientSecret")
                 ?? strings.GetValueOrDefault("client_secret");
-            IClientAuthentication? authentication = string.IsNullOrWhiteSpace(clientSecret)
-                ? null
-                : new ClientSecretAuthentication(clientSecret);
+            IClientAuthentication? authentication = null;
+            if (!string.IsNullOrWhiteSpace(clientSecret))
+            {
+                if (filePath != null)
+                {
+                    OktaServices.Resolve<ILogger<OktaConfiguration>>().LogWarning(
+                        "A client secret was read from the configuration file '{FilePath}'. Keep secrets in a secure " +
+                        "backing store such as environment variables or a managed key vault, and load them with " +
+                        "FromConfiguration instead.",
+                        filePath);
+                }
+
+                authentication = new ClientSecretAuthentication(clientSecret);
+            }
 
             var additional = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             foreach (var kvp in strings)

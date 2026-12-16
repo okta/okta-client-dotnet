@@ -396,10 +396,14 @@ public class Program
         return $"{token[..10]}...{token[^10..]}";
     }
 
+    // Bounds the upward search so that a config file placed in a distant ancestor directory is never
+    // loaded. Covers a repository-root config whether the sample runs from its project or its build output.
+    private const int MaxConfigSearchDepth = 6;
+
     private static string FindConfigPath()
     {
         var dir = new DirectoryInfo(Directory.GetCurrentDirectory());
-        while (dir != null)
+        for (var depth = 0; dir != null && depth < MaxConfigSearchDepth; depth++)
         {
             var configPath = Path.Combine(dir.FullName, "config", "okta-native.json");
             if (File.Exists(configPath))
@@ -410,6 +414,7 @@ public class Program
             dir = dir.Parent;
         }
 
-        throw new FileNotFoundException("Could not find config/okta-native.json in any parent directory.");
+        throw new FileNotFoundException(
+            $"Could not find config/okta-native.json within {MaxConfigSearchDepth} directory levels of the working directory.");
     }
 }

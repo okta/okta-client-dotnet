@@ -11,7 +11,7 @@ All samples require:
 
 ### Configuration
 
-Each sample looks for `config/okta-native.json` starting from the working directory and searching up the directory tree. A minimal config:
+Each sample looks for `config/okta-native.json` starting from the working directory and searching up a bounded number of parent directories, so that a config file outside the repository is never picked up. Keep the file at the repository root and run the samples from there. A minimal config:
 
 ```json
 {
