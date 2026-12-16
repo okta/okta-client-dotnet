@@ -66,33 +66,70 @@ namespace Okta.OAuth2.Flows
         /// <param name="subjectToken">The subject token representing the identity being exchanged.</param>
         /// <param name="actorToken">The optional actor token representing the acting party (e.g. a device secret).</param>
         /// <param name="audience">The audience of the target authorization server.</param>
+        /// <param name="resource">The resource indicators of the target service.</param>
+        /// <param name="scope">The requested scope. When omitted, the client's configured scope is sent.</param>
+        /// <param name="requestedTokenType">The type of token requested, such as <see cref="TokenExchangeTokenType.IdJag"/>.</param>
         /// <param name="additionalParameters">Any additional parameters to include in the request.</param>
         /// <param name="cancellationToken">The cancellation token to observe.</param>
         /// <returns>An <see cref="Okta.AuthFoundation.Http.ApiResponse{T}"/> containing the exchanged token.</returns>
+        /// <exception cref="ArgumentException">The exception thrown when the subject token's value is empty.</exception>
         /// <exception cref="Okta.OAuth2.FlowException">The exception thrown when a flow is already in progress.</exception>
-        public async Task<ApiResponse<Token>> StartAsync(
+        public Task<ApiResponse<Token>> StartAsync(
             ITokenExchangeToken subjectToken,
             ITokenExchangeToken? actorToken = null,
             string? audience = null,
-            Dictionary<string, string>? additionalParameters = null,
+            IEnumerable<string>? resource = null,
+            IEnumerable<string>? scope = null,
+            TokenExchangeTokenType? requestedTokenType = null,
+            IReadOnlyDictionary<string, string>? additionalParameters = null,
             CancellationToken cancellationToken = default)
         {
             ArgumentNullException.ThrowIfNull(subjectToken);
+
+            return StartAsync(
+                new TokenExchangeParameters(subjectToken)
+                {
+                    Actor = actorToken,
+                    Audience = audience,
+                    Resource = resource?.ToList(),
+                    Scope = scope?.ToList(),
+                    RequestedTokenType = requestedTokenType,
+                    AdditionalParameters = additionalParameters,
+                },
+                cancellationToken);
+        }
+
+        /// <summary>
+        /// Exchanges the tokens described by <paramref name="parameters"/> for a new token.
+        /// </summary>
+        /// <param name="parameters">The token exchange inputs.</param>
+        /// <param name="cancellationToken">The cancellation token to observe.</param>
+        /// <returns>An <see cref="Okta.AuthFoundation.Http.ApiResponse{T}"/> containing the exchanged token.</returns>
+        /// <exception cref="ArgumentException">The exception thrown when the subject token's value is empty.</exception>
+        /// <exception cref="Okta.OAuth2.FlowException">The exception thrown when a flow is already in progress.</exception>
+        public async Task<ApiResponse<Token>> StartAsync(
+            TokenExchangeParameters parameters,
+            CancellationToken cancellationToken = default)
+        {
+            ArgumentNullException.ThrowIfNull(parameters);
+            ArgumentNullException.ThrowIfNull(parameters.Subject, nameof(parameters.Subject));
+            if (string.IsNullOrWhiteSpace(parameters.Subject.Value))
+            {
+                throw new ArgumentException("The subject token's value must not be empty.", nameof(parameters));
+            }
 
             StartFlow();
             try
             {
                 var openIdConfig = await Client.FetchOpenIdConfigurationAsync(cancellationToken).ConfigureAwait(false);
-                var scope = string.Join(" ", Client.Configuration.Scope ?? new List<string>());
+                var scope = string.Join(" ", parameters.Scope ?? Client.Configuration.Scope ?? new List<string>());
                 var request = new TokenExchangeFlowTokenRequest(
                     openIdConfig,
                     Client.Configuration.ClientId,
                     Client.Configuration.Authentication,
-                    subjectToken,
-                    actorToken,
+                    parameters,
                     string.IsNullOrEmpty(scope) ? null : scope,
-                    string.IsNullOrWhiteSpace(audience) ? Audience : audience,
-                    additionalParameters);
+                    string.IsNullOrWhiteSpace(parameters.Audience) ? Audience : parameters.Audience);
                 return await Client.ExchangeAsync(request, cancellationToken).ConfigureAwait(false);
             }
             finally
