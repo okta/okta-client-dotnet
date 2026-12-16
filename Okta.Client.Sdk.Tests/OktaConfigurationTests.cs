@@ -13,6 +13,8 @@
 // limitations under the License.
 
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging;
+using Okta.AuthFoundation;
 using Okta.AuthFoundation.Exceptions;
 using Okta.AuthFoundation.OAuth2;
 using Okta.OAuth2.Flows;
@@ -272,6 +274,97 @@ namespace Okta.Client.Sdk.Tests
             Assert.Contains("RedirectUri", ex.Message);
         }
 
+        // ── Client secret warning ─────────────────────────────────────────────
+        [Fact]
+        public void Load_ClientSecret_LogsWarning()
+        {
+            var path = WriteConfig("""
+                {
+                  "IssuerUrl": "https://example.okta.com/oauth2/default",
+                  "ClientId": "client123",
+                  "ClientSecret": "super-secret"
+                }
+                """);
+
+            var logger = WithCapturingLogger(() => OktaConfiguration.Load(path));
+
+            var warning = Assert.Single(logger.Entries, e => e.Level == LogLevel.Warning);
+            Assert.Contains("client secret", warning.Message, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains(path, warning.Message);
+            Assert.DoesNotContain("super-secret", warning.Message);
+        }
+
+        [Fact]
+        public void FromConfiguration_WithClientSecret_DoesNotLogWarning()
+        {
+            var configuration = new ConfigurationBuilder()
+                .AddInMemoryCollection(new Dictionary<string, string?>
+                {
+                    ["IssuerUrl"] = "https://example.okta.com/oauth2/default",
+                    ["ClientId"] = "client123",
+                    ["ClientSecret"] = "super-secret",
+                })
+                .Build();
+
+            var logger = WithCapturingLogger(() => OktaConfiguration.FromConfiguration(configuration));
+
+            Assert.DoesNotContain(logger.Entries, e => e.Level == LogLevel.Warning);
+        }
+
+        [Fact]
+        public void Load_WithoutClientSecret_DoesNotLogWarning()
+        {
+            var path = WriteConfig("""
+                {
+                  "IssuerUrl": "https://example.okta.com/oauth2/default",
+                  "ClientId": "client123"
+                }
+                """);
+
+            var logger = WithCapturingLogger(() => OktaConfiguration.Load(path));
+
+            Assert.DoesNotContain(logger.Entries, e => e.Level == LogLevel.Warning);
+        }
+
+        /// <summary>
+        /// Runs <paramref name="action"/> with a capturing logger registered for <see cref="OktaConfiguration"/>.
+        /// </summary>
+        private static CapturingLogger WithCapturingLogger(Action action)
+        {
+            var logger = new CapturingLogger();
+
+            OktaServices.Reset();
+            try
+            {
+                OktaServices.AddSingleton<ILogger<OktaConfiguration>>(logger);
+                action();
+            }
+            finally
+            {
+                OktaServices.Reset();
+            }
+
+            return logger;
+        }
+
+        private sealed class CapturingLogger : ILogger<OktaConfiguration>
+        {
+            public List<(LogLevel Level, string Message)> Entries { get; } = new();
+
+            public IDisposable? BeginScope<TState>(TState state)
+                where TState : notnull => null;
+
+            public bool IsEnabled(LogLevel logLevel) => true;
+
+            public void Log<TState>(
+                LogLevel logLevel,
+                EventId eventId,
+                TState state,
+                Exception? exception,
+                Func<TState, Exception?, string> formatter) =>
+                Entries.Add((logLevel, formatter(state, exception)));
+        }
+
         // ── LoadDefault ───────────────────────────────────────────────────────
         [Fact]
         public void LoadDefault_NoFile_ThrowsOktaConfigurationException()
@@ -288,6 +381,58 @@ namespace Okta.Client.Sdk.Tests
             {
                 Directory.SetCurrentDirectory(originalDir);
                 Directory.Delete(isolatedDir, recursive: true);
+            }
+        }
+
+        [Fact]
+        public void LoadDefault_FileAtMaxSearchDepth_LoadsSuccessfully()
+        {
+            // The working directory is the deepest one from which the file is still reachable.
+            WithOktaJsonAboveWorkingDirectory(
+                OktaConfiguration.MaxSearchDepth - 1,
+                () =>
+                {
+                    var config = OktaConfiguration.LoadDefault();
+                    Assert.Equal("default-client", config.ClientId);
+                });
+        }
+
+        [Fact]
+        public void LoadDefault_FileBeyondMaxSearchDepth_ThrowsOktaConfigurationException()
+        {
+            WithOktaJsonAboveWorkingDirectory(
+                OktaConfiguration.MaxSearchDepth,
+                () => Assert.Throws<OktaConfigurationException>(() => OktaConfiguration.LoadDefault()));
+        }
+
+        /// <summary>
+        /// Writes an Okta.json file, then runs <paramref name="action"/> from a working directory
+        /// nested <paramref name="levelsBelow"/> directories beneath it.
+        /// </summary>
+        private static void WithOktaJsonAboveWorkingDirectory(int levelsBelow, Action action)
+        {
+            var originalDir = Directory.GetCurrentDirectory();
+            var rootDir = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString());
+            var workingDir = Path.Combine(
+                new[] { rootDir }.Concat(Enumerable.Repeat("nested", levelsBelow)).ToArray());
+            Directory.CreateDirectory(workingDir);
+            var json = """
+                {
+                  "IssuerUrl": "https://example.okta.com/oauth2/default",
+                  "ClientId": "default-client",
+                  "Scopes": ["openid"]
+                }
+                """;
+            File.WriteAllText(Path.Combine(rootDir, "Okta.json"), json);
+            try
+            {
+                Directory.SetCurrentDirectory(workingDir);
+                action();
+            }
+            finally
+            {
+                Directory.SetCurrentDirectory(originalDir);
+                Directory.Delete(rootDir, recursive: true);
             }
         }
 
