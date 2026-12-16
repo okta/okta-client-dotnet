@@ -97,7 +97,17 @@ namespace Okta.Client.Sdk.Tests
             var client = CreateMockClient();
             var flow = new TokenExchangeFlow(client);
 
-            await Assert.ThrowsAsync<ArgumentNullException>(() => flow.StartAsync(null!));
+            await Assert.ThrowsAsync<ArgumentNullException>(() => flow.StartAsync((ITokenExchangeToken)null!));
+            Assert.False(flow.IsAuthenticating);
+        }
+
+        [Fact]
+        public async Task StartAsync_NullParameters_ThrowsArgumentNullException()
+        {
+            var client = CreateMockClient();
+            var flow = new TokenExchangeFlow(client);
+
+            await Assert.ThrowsAsync<ArgumentNullException>(() => flow.StartAsync((TokenExchangeParameters)null!));
             Assert.False(flow.IsAuthenticating);
         }
 
