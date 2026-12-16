@@ -55,6 +55,40 @@ if (response.IsSuccess)
 }
 ```
 
+### JWT Bearer Flow
+
+`JwtBearerFlow` redeems a signed JWT assertion for tokens (RFC 7523). The client authenticates with its own configured `IClientAuthentication`, separately from the assertion.
+
+With a pre-built assertion — one you signed yourself, or one issued to you, such as an Identity Assertion JWT (ID-JAG) — pass it as is:
+
+```csharp
+using Okta.OAuth2.Flows;
+
+var flow = new JwtBearerFlow(client);
+var response = await flow.StartAsync(signedAssertion);
+```
+
+Or give the flow the claims and a signer, and it builds and signs the assertion. `iat` defaults to now, `aud` to the authorization server's token endpoint, and the lifetime is capped at `MaxAssertionLifetime` (one hour by default):
+
+```csharp
+using Okta.AuthFoundation.JwtSecurity;
+using Okta.OAuth2.Flows;
+
+using var signer = LocalSuppliedKeySigner.FromPemFile("private-key.pem", "RS256", keyId: "my-key-id");
+
+var response = await new JwtBearerFlow(client).StartAsync(
+    new JwtBearerAssertionClaims
+    {
+        Issuer = "my-client-id",
+        Subject = "user@example.com",
+        ExpiresIn = TimeSpan.FromMinutes(5),
+        JwtId = Guid.NewGuid().ToString(),
+    },
+    signer);
+```
+
+The signing key is the private half of a key pair whose public key the authorization server trusts. `LocalSuppliedKeySigner` reads a PEM file (PKCS#1, PKCS#8 or SEC 1) or a JWK, and supports `RS256`/`384`/`512`, `PS256`/`384`/`512` and `ES256`/`384`/`512`. To keep the key in an HSM or a cloud KMS, implement `ISuppliedKeySigner` instead. To use one signer everywhere, register it at startup with `OktaServices.AddSingleton<ISuppliedKeySigner>(signer)` and omit the `signer` argument.
+
 
 ## Samples
 
