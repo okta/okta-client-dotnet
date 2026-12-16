@@ -13,15 +13,19 @@
 // limitations under the License.
 
 using System;
+using System.Text.Json;
 using System.Text.Json.Serialization;
+using Okta.AuthFoundation.Claims;
 
 namespace Okta.AuthFoundation.OAuth2
 {
     /// <summary>
     /// Represents the OpenID configuration for an OAuth2 server.
     /// </summary>
-    public class OpenIdConfiguration
+    public class OpenIdConfiguration : IDiscoveryConfiguration
     {
+        private readonly Dictionary<string, JsonElement> _additionalData = new(StringComparer.Ordinal);
+
         /// <summary>
         /// Gets or sets the token endpoint URI.
         /// </summary>
@@ -84,6 +88,57 @@ namespace Okta.AuthFoundation.OAuth2
         /// </summary>
         [JsonPropertyName("id_token_signing_alg_values_supported")]
         public string[]? IdTokenSigningAlgValuesSupported { get; set; }
+
+        /// <summary>
+        /// Gets or sets the supported scopes. May be null if not present in the discovery document.
+        /// </summary>
+        [JsonPropertyName("scopes_supported")]
+        public IReadOnlyList<string>? ScopesSupported { get; set; }
+
+        /// <summary>
+        /// Gets or sets the supported response types. May be null if not present in the discovery document.
+        /// </summary>
+        [JsonPropertyName("response_types_supported")]
+        public IReadOnlyList<string>? ResponseTypesSupported { get; set; }
+
+        /// <summary>
+        /// Gets or sets the supported grant types. May be null if not present in the discovery document.
+        /// </summary>
+        [JsonPropertyName("grant_types_supported")]
+        public IReadOnlyList<string>? GrantTypesSupported { get; set; }
+
+        /// <summary>
+        /// Gets or sets the supported token endpoint client authentication methods. May be null if not present in
+        /// the discovery document.
+        /// </summary>
+        [JsonPropertyName("token_endpoint_auth_methods_supported")]
+        public IReadOnlyList<string>? TokenEndpointAuthMethodsSupported { get; set; }
+
+        /// <summary>
+        /// Gets or sets the discovery document's fields that have no typed property, keyed by name.
+        /// </summary>
+        [JsonExtensionData]
+        public Dictionary<string, JsonElement>? AdditionalData
+        {
+            get => _additionalData;
+            set
+            {
+                if (value is null)
+                {
+                    return;
+                }
+
+                foreach (var kv in value)
+                {
+                    _additionalData[kv.Key] = kv.Value;
+                }
+            }
+        }
+
+        /// <summary>
+        /// Gets the discovery document's fields that have no typed property, keyed by name.
+        /// </summary>
+        IReadOnlyDictionary<string, JsonElement> IHasClaims.Payload => _additionalData;
 
         /// <summary>
         /// Initializes a new instance of the <see cref="OpenIdConfiguration"/> class with the specified issuer, token endpoint, and JWKS URI.
