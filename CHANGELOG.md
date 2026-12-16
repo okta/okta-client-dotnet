@@ -25,6 +25,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `RS*`, `PS*` and `ES*` algorithms, and sends its key ID as `kid`. The SDK-wide
   default, `DefaultSuppliedKeySigner`, refuses to sign until the application
   registers a signer with `OktaServices.AddSingleton<ISuppliedKeySigner>(…)`.
+- `JwtBearerFlow.StartAsync(JwtBearerAssertionClaims, ISuppliedKeySigner?)`
+  builds and signs the assertion itself. `iat` defaults to the coordinated
+  time, `aud` to the discovered token endpoint, and the lifetime is capped at
+  `JwtBearerFlow.MaxAssertionLifetime` (one hour by default). Additional claims
+  cannot replace the registered claims, and the SDK-wide default signer is used
+  when none is given.
 
 ### Fixed
 
