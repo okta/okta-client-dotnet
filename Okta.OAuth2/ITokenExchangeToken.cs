@@ -12,8 +12,6 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-using Okta.AuthFoundation.TokenManagement;
-
 namespace Okta.OAuth2
 {
     /// <summary>Represents a token participating in a token exchange request.</summary>
@@ -24,14 +22,5 @@ namespace Okta.OAuth2
 
         /// <summary>Gets the URN identifying the token type.</summary>
         string TypeUrn { get; }
-
-        internal static string KindToSuffix(TokenKind kind) => kind switch
-        {
-            TokenKind.AccessToken => "access_token",
-            TokenKind.RefreshToken => "refresh_token",
-            TokenKind.IdToken => "id_token",
-            TokenKind.DeviceSecret => "device-secret",
-            _ => throw new ArgumentOutOfRangeException(nameof(kind)),
-        };
     }
 }

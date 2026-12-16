@@ -19,47 +19,55 @@ namespace Okta.OAuth2
     /// <summary>Represents a token to be exchanged in a token exchange flow.</summary>
     public sealed class TokenExchangeToken : ITokenExchangeToken
     {
-        /// <summary>Gets the kind of token being exchanged.</summary>
-        public TokenKind Kind { get; }
+        /// <summary>Gets the type of token being exchanged.</summary>
+        public TokenExchangeTokenType Type { get; }
 
         /// <summary>Gets the raw token string value.</summary>
         public string Value { get; }
 
         /// <summary>Gets the URN identifying the token type for the exchange request.</summary>
-        public string TypeUrn => _urnPrefix + ITokenExchangeToken.KindToSuffix(Kind);
+        public string TypeUrn => Type.Urn;
 
-        private readonly string _urnPrefix;
-
-        private TokenExchangeToken(TokenKind kind, string value, string urnPrefix)
+        private TokenExchangeToken(TokenExchangeTokenType type, string value)
         {
-            Kind = kind;
+            Type = type;
             Value = value;
-            _urnPrefix = urnPrefix;
         }
 
         // DeviceSecret is an Okta-proprietary type (urn:x-oath: namespace) and cannot be
         // represented as a subject token, which requires the urn:ietf: namespace.
         /// <summary>Creates a subject token for use in a token exchange request.</summary>
+        /// <param name="type">The token type. <see cref="TokenExchangeTokenType.DeviceSecret"/> is not valid for subject tokens.</param>
+        /// <param name="value">The raw token string value.</param>
+        /// <returns>A <see cref="TokenExchangeToken"/> configured as a subject token.</returns>
+        public static TokenExchangeToken Subject(TokenExchangeTokenType type, string value)
+        {
+            if (type == TokenExchangeTokenType.DeviceSecret)
+            {
+                throw new ArgumentException("DeviceSecret is not valid as a subject token type. Use Actor instead.", nameof(type));
+            }
+
+            return new TokenExchangeToken(type, value);
+        }
+
+        /// <summary>Creates a subject token for use in a token exchange request.</summary>
         /// <param name="kind">The kind of token. <see cref="Okta.AuthFoundation.TokenManagement.TokenKind.DeviceSecret"/> is not valid for subject tokens.</param>
         /// <param name="value">The raw token string value.</param>
         /// <returns>A <see cref="TokenExchangeToken"/> configured as a subject token.</returns>
-        public static TokenExchangeToken Subject(TokenKind kind, string value)
-        {
-            if (kind == TokenKind.DeviceSecret)
-            {
-                throw new ArgumentException("DeviceSecret is not valid as a subject token type. Use Actor instead.", nameof(kind));
-            }
+        public static TokenExchangeToken Subject(TokenKind kind, string value) =>
+            Subject(TokenExchangeTokenType.FromTokenKind(kind), value);
 
-            return new TokenExchangeToken(kind, value, "urn:ietf:params:oauth:token-type:");
-        }
+        /// <summary>Creates an actor token for use in a token exchange request.</summary>
+        /// <param name="type">The token type.</param>
+        /// <param name="value">The raw token string value.</param>
+        /// <returns>A <see cref="TokenExchangeToken"/> configured as an actor token.</returns>
+        public static TokenExchangeToken Actor(TokenExchangeTokenType type, string value) => new(type, value);
 
         /// <summary>Creates an actor token for use in a token exchange request.</summary>
         /// <param name="kind">The kind of token.</param>
         /// <param name="value">The raw token string value.</param>
         /// <returns>A <see cref="TokenExchangeToken"/> configured as an actor token.</returns>
-        public static TokenExchangeToken Actor(TokenKind kind, string value)
-        {
-            return new TokenExchangeToken(kind, value, "urn:x-oath:params:oauth:token-type:");
-        }
+        public static TokenExchangeToken Actor(TokenKind kind, string value) =>
+            Actor(TokenExchangeTokenType.FromTokenKind(kind), value);
     }
 }

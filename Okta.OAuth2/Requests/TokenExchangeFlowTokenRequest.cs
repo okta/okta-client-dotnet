@@ -20,36 +20,30 @@ namespace Okta.OAuth2.Requests
     {
         private static readonly HashSet<string> ReservedParameters = new(StringComparer.OrdinalIgnoreCase)
         {
-            "grant_type", "client_id", "scope", "audience",
+            "grant_type", "client_id", "scope", "audience", "resource", "requested_token_type",
             "subject_token", "subject_token_type",
             "actor_token", "actor_token_type",
         };
 
         private readonly IClientAuthentication _authentication;
-        private readonly ITokenExchangeToken _subjectToken;
-        private readonly ITokenExchangeToken? _actorToken;
+        private readonly TokenExchangeParameters _parameters;
         private readonly string? _scope;
         private readonly string? _audience;
-        private readonly Dictionary<string, string>? _additionalParameters;
 
         internal TokenExchangeFlowTokenRequest(
             OpenIdConfiguration openIdConfig,
             string clientId,
             IClientAuthentication authentication,
-            ITokenExchangeToken subjectToken,
-            ITokenExchangeToken? actorToken,
+            TokenExchangeParameters parameters,
             string? scope,
-            string? audience,
-            Dictionary<string, string>? additionalParameters)
+            string? audience)
         {
             ClientId = clientId;
             _authentication = authentication;
             Url = openIdConfig.TokenEndpoint;
-            _subjectToken = subjectToken;
-            _actorToken = actorToken;
+            _parameters = parameters;
             _scope = scope;
             _audience = audience;
-            _additionalParameters = additionalParameters;
         }
 
         public override HttpContent Body()
@@ -70,9 +64,14 @@ namespace Okta.OAuth2.Requests
                 parameters["audience"] = _audience;
             }
 
-            if (_additionalParameters != null)
+            if (_parameters.RequestedTokenType is TokenExchangeTokenType requestedTokenType)
             {
-                foreach (var kvp in _additionalParameters)
+                parameters["requested_token_type"] = requestedTokenType.Urn;
+            }
+
+            if (_parameters.AdditionalParameters != null)
+            {
+                foreach (var kvp in _parameters.AdditionalParameters)
                 {
                     if (ReservedParameters.Contains(kvp.Key))
                     {
@@ -83,17 +82,28 @@ namespace Okta.OAuth2.Requests
                 }
             }
 
-            parameters["subject_token"] = _subjectToken.Value;
-            parameters["subject_token_type"] = _subjectToken.TypeUrn;
+            parameters["subject_token"] = _parameters.Subject.Value;
+            parameters["subject_token_type"] = _parameters.Subject.TypeUrn;
 
-            if (_actorToken != null)
+            if (_parameters.Actor != null)
             {
-                parameters["actor_token"] = _actorToken.Value;
-                parameters["actor_token_type"] = _actorToken.TypeUrn;
+                parameters["actor_token"] = _parameters.Actor.Value;
+                parameters["actor_token_type"] = _parameters.Actor.TypeUrn;
             }
 
             _authentication.AddAuthentication(this, ClientId, parameters);
-            return new FormUrlEncodedContent(parameters);
+
+            // resource may repeat (RFC 8707), which the dictionary cannot hold.
+            var fields = parameters.ToList();
+            foreach (var resource in _parameters.Resource ?? Array.Empty<string>())
+            {
+                if (!string.IsNullOrEmpty(resource))
+                {
+                    fields.Add(new KeyValuePair<string, string>("resource", resource));
+                }
+            }
+
+            return new FormUrlEncodedContent(fields);
         }
     }
 }
