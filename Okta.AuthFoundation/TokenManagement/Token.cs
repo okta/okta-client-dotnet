@@ -47,11 +47,18 @@ namespace Okta.AuthFoundation.TokenManagement
         }
 
         /// <summary>
-        /// Gets or sets the type of the token.
+        /// Gets or sets the type of the token, such as <see cref="GrantedTokenType.Bearer"/>.
         /// </summary>
         [JsonRequired]
         [JsonPropertyName("token_type")]
-        public string TokenType { get; init; }
+        public GrantedTokenType TokenType { get; init; }
+
+        /// <summary>
+        /// Gets or sets the type of the issued token as an RFC 8693 token type URN, when the server returns one,
+        /// such as <c>urn:ietf:params:oauth:token-type:id-jag</c> for a token exchange that issued an ID-JAG.
+        /// </summary>
+        [JsonPropertyName("issued_token_type")]
+        public string? IssuedTokenType { get; init; } = null;
 
         /// <summary>
         /// Gets or sets the access token value.
@@ -275,6 +282,7 @@ namespace Okta.AuthFoundation.TokenManagement
                 Scope = Scope,
                 RefreshToken = RefreshToken ?? existingToken.RefreshToken,
                 IdToken = IdToken,
+                IssuedTokenType = IssuedTokenType ?? existingToken.IssuedTokenType,
                 DeviceSecret = DeviceSecret ?? existingToken.DeviceSecret,
 
                 // IssuedAt on the response reflects when it was received; without this
@@ -298,12 +306,12 @@ namespace Okta.AuthFoundation.TokenManagement
         public Task AuthorizeAsync(HttpRequestMessage request, CancellationToken cancellationToken = default)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (this.TokenType == "DPoP")
+            if (TokenType == GrantedTokenType.DPoP)
             {
                 throw new NotSupportedException("DPoP tokens are not supported in this version.");
             }
 
-            request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue(TokenType, AccessToken);
+            request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue(TokenType.Value, AccessToken);
             return Task.CompletedTask;
         }
 

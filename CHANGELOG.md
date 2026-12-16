@@ -14,6 +14,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   age or authentication context reaches the authorization server.
   `acr_values` is new as `AuthorizationCodeFlowContext.AcrValues`; `MaxAge` was
   previously accepted on the context but never sent.
+- `Token.IssuedTokenType`, the RFC 8693 `issued_token_type` of a token
+  exchange response, such as the ID-JAG URN.
+
+### Changed
+
+- **Breaking:** `Token.TokenType` is now a `GrantedTokenType` rather than a
+  `string`. Known values are `Bearer`, `DPoP` and `NotApplicable` (`N_A`); any
+  other value is kept as its raw string, and comparison ignores case. Assigning
+  a string still compiles; reading the value as a string needs `.Value`.
 
 ### Fixed
 
