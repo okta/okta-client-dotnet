@@ -16,6 +16,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   previously accepted on the context but never sent.
 - `Token.IssuedTokenType`, the RFC 8693 `issued_token_type` of a token
   exchange response, such as the ID-JAG URN.
+- `TokenExchangeFlow` can request an Identity Assertion JWT (ID-JAG) for
+  Cross-App Access, through the new `requestedTokenType` argument and
+  `TokenExchangeTokenType.IdJag`. `StartAsync` also takes `resource` and
+  `scope`, and has a structured form, `StartAsync(TokenExchangeParameters)`.
+  `TokenExchangeTokenType` accepts any token type, as a short name or a full
+  URN, which is sent unchanged.
 
 ### Changed
 
@@ -23,9 +29,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `string`. Known values are `Bearer`, `DPoP` and `NotApplicable` (`N_A`); any
   other value is kept as its raw string, and comparison ignores case. Assigning
   a string still compiles; reading the value as a string needs `.Value`.
+- **Breaking:** `TokenExchangeToken.Kind` is replaced by `Type`, a
+  `TokenExchangeTokenType`, and `additionalParameters` moves after the new
+  arguments of the flat `TokenExchangeFlow.StartAsync`.
+- `TokenExchangeFlow.StartAsync` rejects an empty subject token value before
+  sending a request.
 
 ### Fixed
 
+- An actor token's `actor_token_type` is now its own type's URN. Previously
+  every actor was sent with the `urn:x-oath:` prefix, so an access token actor
+  was sent as `urn:x-oath:params:oauth:token-type:access_token`. The device
+  secret keeps `urn:x-oath:params:oauth:token-type:device-secret`.
 - `AuthorizationCodeFlow.Reset()` now clears the flow context, so a reset or
   completed flow can no longer be resumed with the state of the previous
   authorization request.
