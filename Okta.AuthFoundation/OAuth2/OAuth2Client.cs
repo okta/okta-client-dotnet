@@ -30,6 +30,7 @@ namespace Okta.AuthFoundation.OAuth2
         private readonly ITokenHashValidator _tokenHashValidator;
         private readonly IJwkValidator _jwkValidator;
         private readonly CoalescedResult<OpenIdConfiguration> _openIdConfigurationResult = new(cacheResult: true);
+        private readonly CoalescedResult<OAuthAuthorizationServer> _authorizationServerMetadataResult = new(cacheResult: true);
 
         private JsonWebKeySet? _cachedJwks;
 
@@ -300,6 +301,11 @@ namespace Okta.AuthFoundation.OAuth2
         /// <summary>
         /// Retrieves the JSON Web Key Set from the OpenID provider.
         /// </summary>
+        /// <remarks>
+        /// The <c>jwks_uri</c> comes from <see cref="CurrentDiscoveryConfiguration"/>. When that document is
+        /// authorization server metadata without a <c>jwks_uri</c>, or nothing is cached yet, the OpenID
+        /// configuration is fetched and its <c>jwks_uri</c> is used.
+        /// </remarks>
         /// <param name="skipCache">Whether to skip the cached value and fetch fresh.</param>
         /// <param name="cancellationToken">The cancellation token to observe.</param>
         /// <returns>A <see cref="JsonWebKeySet"/> containing the public keys used to verify token signatures.</returns>
@@ -311,8 +317,8 @@ namespace Okta.AuthFoundation.OAuth2
                 return _cachedJwks;
             }
 
-            OpenIdConfiguration config = await FetchOpenIdConfigurationAsync(cancellationToken).ConfigureAwait(false);
-            Uri jwksUri = config.JwksUri;
+            Uri jwksUri = CurrentDiscoveryConfiguration()?.JwksUri
+                ?? (await FetchOpenIdConfigurationAsync(cancellationToken).ConfigureAwait(false)).JwksUri;
 
             using HttpResponseMessage response = await Client.GetAsync(jwksUri, cancellationToken).ConfigureAwait(false);
             if (!response.IsSuccessStatusCode)
@@ -418,41 +424,92 @@ namespace Okta.AuthFoundation.OAuth2
                         $"Failed to retrieve OpenID configuration from '{Configuration.DiscoveryUrl}': {(string.IsNullOrWhiteSpace(response.ErrorMessage) ? response.StatusCode.ToString() : response.ErrorMessage)}");
                 }
 
-                ValidateIssuer(response.Result.Issuer);
+                ValidateIssuer(response.Result.Issuer, "OpenID configuration", Configuration.DiscoveryUrl);
 
                 return response.Result;
             }).ConfigureAwait(false);
         }
 
         /// <summary>
-        /// Verifies that the issuer declared by the discovery document matches the configured
-        /// <see cref="OAuth2ClientConfiguration.BaseUrl"/>, as required by OpenID Connect Discovery 1.0 section 4.3.
+        /// Fetches the authorization server metadata (RFC 8414) from
+        /// <see cref="OAuth2ClientConfiguration.AuthorizationServerMetadataUrl"/>. The result is cached separately
+        /// from the OpenID configuration.
+        /// </summary>
+        /// <param name="cancellationToken">The cancellation token to observe.</param>
+        /// <returns>An <see cref="OAuthAuthorizationServer"/> object.</returns>
+        /// <exception cref="OAuth2Exception">
+        /// Thrown when the metadata cannot be retrieved, or when the <c>issuer</c> it declares does not match the
+        /// configured <see cref="OAuth2ClientConfiguration.BaseUrl"/>.
+        /// </exception>
+        /// <exception cref="System.Text.Json.JsonException">Thrown when the metadata is missing a required field.</exception>
+        public virtual async Task<OAuthAuthorizationServer> FetchOAuthServerMetadataAsync(CancellationToken cancellationToken = default)
+        {
+            Uri metadataUrl = Configuration.AuthorizationServerMetadataUrl;
+            return await _authorizationServerMetadataResult.PerformAsync(async () =>
+            {
+                var request = new OAuthAuthorizationServerRequest(metadataUrl);
+                ApiResponse<OAuthAuthorizationServer> response = await request.SendAsync(this, cancellationToken).ConfigureAwait(false);
+                if (!response.IsSuccess || response.Result is null)
+                {
+                    throw new OAuth2Exception(
+                        $"Failed to retrieve authorization server metadata from '{metadataUrl}': {(string.IsNullOrWhiteSpace(response.ErrorMessage) ? response.StatusCode.ToString() : response.ErrorMessage)}");
+                }
+
+                ValidateIssuer(response.Result.Issuer, "authorization server metadata", metadataUrl);
+
+                return response.Result;
+            }).ConfigureAwait(false);
+        }
+
+        /// <summary>
+        /// Returns the discovery document already fetched by this client, without fetching: the OpenID configuration
+        /// when it is cached, otherwise the authorization server metadata, otherwise <c>null</c>.
+        /// </summary>
+        /// <returns>The cached discovery document, or <c>null</c>.</returns>
+        public IDiscoveryConfiguration? CurrentDiscoveryConfiguration()
+        {
+            if (_openIdConfigurationResult.TryGetCachedValue(out OpenIdConfiguration? openIdConfiguration))
+            {
+                return openIdConfiguration;
+            }
+
+            return _authorizationServerMetadataResult.TryGetCachedValue(out OAuthAuthorizationServer? metadata)
+                ? metadata
+                : null;
+        }
+
+        /// <summary>
+        /// Verifies that the issuer declared by a discovery document matches the configured
+        /// <see cref="OAuth2ClientConfiguration.BaseUrl"/>, as required by OpenID Connect Discovery 1.0 section 4.3
+        /// and RFC 8414 section 3.3.
         /// </summary>
         /// <param name="issuer">The issuer declared by the discovery document.</param>
-        private void ValidateIssuer(Uri? issuer)
+        /// <param name="documentName">The document's name, for error messages.</param>
+        /// <param name="documentUrl">The URL the document was fetched from, for error messages.</param>
+        private void ValidateIssuer(Uri? issuer, string documentName, Uri documentUrl)
         {
             if (issuer is null)
             {
                 throw new OAuth2Exception(
-                    $"The OpenID configuration from '{Configuration.DiscoveryUrl}' does not declare an issuer.");
+                    $"The {documentName} from '{documentUrl}' does not declare an issuer.");
             }
 
             if (!issuer.IsAbsoluteUri)
             {
                 throw new OAuth2Exception(
-                    $"The OpenID configuration from '{Configuration.DiscoveryUrl}' declares issuer '{issuer}', which is not an absolute URL.");
+                    $"The {documentName} from '{documentUrl}' declares issuer '{issuer}', which is not an absolute URL.");
             }
 
             if (!string.IsNullOrEmpty(issuer.Query) || !string.IsNullOrEmpty(issuer.Fragment))
             {
                 throw new OAuth2Exception(
-                    $"The OpenID configuration from '{Configuration.DiscoveryUrl}' declares issuer '{issuer}', which contains a query or a fragment.");
+                    $"The {documentName} from '{documentUrl}' declares issuer '{issuer}', which contains a query or a fragment.");
             }
 
             if (!OAuth2ClientConfiguration.IsSameIssuer(Configuration.BaseUrl, issuer))
             {
                 throw new OAuth2Exception(
-                    $"The OpenID configuration from '{Configuration.DiscoveryUrl}' declares issuer '{issuer}', which does not match the configured issuer '{Configuration.BaseUrl}'.");
+                    $"The {documentName} from '{documentUrl}' declares issuer '{issuer}', which does not match the configured issuer '{Configuration.BaseUrl}'.");
             }
         }
 
@@ -462,6 +519,7 @@ namespace Okta.AuthFoundation.OAuth2
         public void Dispose()
         {
             _openIdConfigurationResult.Dispose();
+            _authorizationServerMetadataResult.Dispose();
             GC.SuppressFinalize(this);
         }
     }

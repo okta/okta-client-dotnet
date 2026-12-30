@@ -82,6 +82,20 @@ namespace Okta.AuthFoundation
             return await taskToAwait.ConfigureAwait(false);
         }
 
+        /// <summary>
+        /// Returns the cached value, if there is one, without performing the operation.
+        /// </summary>
+        /// <param name="value">The cached value, or the default when there is none.</param>
+        /// <returns><c>true</c> when a value is cached.</returns>
+        public bool TryGetCachedValue(out T? value)
+        {
+            // Read the volatile flag once: a second read could see a later publication and return
+            // true alongside the default value.
+            bool hasCachedValue = _hasCachedValue;
+            value = hasCachedValue ? _cachedValue : default;
+            return hasCachedValue;
+        }
+
         private async Task<T> ExecuteAsync(Func<Task<T>> operation)
         {
             T result;
