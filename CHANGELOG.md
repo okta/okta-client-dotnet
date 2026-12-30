@@ -14,6 +14,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   age or authentication context reaches the authorization server.
   `acr_values` is new as `AuthorizationCodeFlowContext.AcrValues`; `MaxAge` was
   previously accepted on the context but never sent.
+- `JwtBearerFlow`, the JWT bearer authorization grant (RFC 7523). It redeems a
+  pre-built, signed assertion, such as an Identity Assertion JWT (ID-JAG), for
+  tokens, with the client's configured authentication. An optional
+  `JwtBearerFlowContext` adds `resource` indicators and per-request
+  parameters, and the constructor takes parameters for every request.
 
 ### Fixed
 
