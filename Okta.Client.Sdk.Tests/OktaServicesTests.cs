@@ -90,6 +90,26 @@ namespace Okta.Client.Sdk.Tests
         }
 
         [Fact]
+        public void Resolve_ISuppliedKeySigner_ReturnsDefaultSuppliedKeySigner()
+        {
+            var service = OktaServices.Resolve<ISuppliedKeySigner>();
+            Assert.IsType<DefaultSuppliedKeySigner>(service);
+        }
+
+        [Fact]
+        public async Task AddSingleton_ISuppliedKeySigner_ReplacesTheDefaultSigner()
+        {
+            using var rsa = System.Security.Cryptography.RSA.Create(2048);
+            using var signer = LocalSuppliedKeySigner.FromPem(rsa.ExportPkcs8PrivateKeyPem());
+            OktaServices.AddSingleton<ISuppliedKeySigner>(signer);
+
+            var resolved = OktaServices.Resolve<ISuppliedKeySigner>();
+
+            Assert.Same(signer, resolved);
+            Assert.NotEmpty(await resolved.SignAsync(new Dictionary<string, object?> { ["sub"] = "user" }));
+        }
+
+        [Fact]
         public void AddSingleton_Instance_OverridesDefault()
         {
             var custom = Substitute.For<ITokenStorage>();

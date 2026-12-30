@@ -67,6 +67,7 @@ namespace Okta.AuthFoundation
             _services.AddSingleton<IIdTokenValidator, DefaultIdTokenValidator>();
             _services.AddSingleton<IJwkValidator, DefaultJwkValidator>();
             _services.AddSingleton<ITokenHashValidator, DefaultTokenHashValidator>();
+            _services.AddSingleton<ISuppliedKeySigner, DefaultSuppliedKeySigner>();
             _services.AddLogging();
 
             // A named client is required to obtain an IHttpClientBuilder, which is needed
